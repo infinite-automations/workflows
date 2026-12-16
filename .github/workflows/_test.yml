@@ -106,12 +106,40 @@ jobs:
       checks: write
       contents: read
 
+  test-build-go:
+    name: Test build-go
+    uses: $/.github/workflows/build-go.yml
+    with:
+      working-directory: test/go
+      go-version-file: test/go/go.mod
+      binary-package: .
+      binary-name: test-go
+      cache: false
+      publish-output: test/go/dist
+      upload-artifact-name: test-build-go
+    permissions:
+      contents: read
+      actions: read
+
   test-docker:
     name: Test docker
     uses: $/.github/workflows/docker.yml
     with:
       context: test/docker
       image: ghcr.io/${{ github.repository }}/test
+    permissions:
+      contents: read
+      packages: write
+
+  test-docker-build-only:
+    name: Test docker (build-only)
+    uses: $/.github/workflows/docker.yml
+    with:
+      context: test/docker
+      image: ghcr.io/${{ github.repository }}/test-build-only
+      tags: type=raw,value=build-only
+      auto-tags: false
+      push: false
     permissions:
       contents: read
       packages: write
@@ -150,6 +178,31 @@ jobs:
       packages: write
       pull-requests: write
       statuses: write
+
+  test-ci-go:
+    name: Test ci-go
+    uses: $/.github/workflows/ci-go.yml
+    with:
+      skip-lint: true
+      working-directory: test/go
+      go-version-file: test/go/go.mod
+      binary-package: .
+      binary-name: test-go
+      cache: false
+      publish-output: test/go/dist
+      artifact-name: test-ci-go-build
+      docker-context: test/go
+      docker-file: Dockerfile
+      docker-image: ghcr.io/${{ github.repository }}/test-go
+    permissions:
+      actions: read
+      contents: write
+      issues: write
+      packages: write
+      pull-requests: write
+      statuses: write
+      attestations: write
+      id-token: write
 
   test-cd-docker-helm:
     name: Test cd-docker-helm

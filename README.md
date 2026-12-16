@@ -19,6 +19,7 @@ Centralized, reusable GitHub Actions workflows for the [infinite-automations](ht
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------- |
 | [`lint.yml`](.github/workflows/lint.yml)                     | Linting via [Super-Linter](https://github.com/super-linter/super-linter) with file-based config            |
 | [`build-dotnet.yml`](.github/workflows/build-dotnet.yml)     | .NET restore, build, test, publish with artifact upload                                                    |
+| [`build-go.yml`](.github/workflows/build-go.yml)             | Go test, vet, build, and upload a target binary                                                            |
 | [`docker.yml`](.github/workflows/docker.yml)                 | Docker build & push with metadata, Buildx, and GHA cache                                                   |
 | [`oras-tag.yml`](.github/workflows/oras-tag.yml)             | OCI image retagging via [ORAS](https://oras.land) (retag without rebuild)                                  |
 | [`oci-push.yml`](.github/workflows/oci-push.yml)             | Pack directory into .tgz and push to OCI registry via ORAS                                                 |
@@ -39,6 +40,7 @@ Centralized, reusable GitHub Actions workflows for the [infinite-automations](ht
 <!-- textlint-disable terminology -->
 
 | [`ci-dotnet.yml`](.github/workflows/ci-dotnet.yml) | lint → build → docker → release | .NET application repos |
+| [`ci-go.yml`](.github/workflows/ci-go.yml) | lint → build → docker → release | Go application repos |
 
 <!-- textlint-enable terminology -->
 

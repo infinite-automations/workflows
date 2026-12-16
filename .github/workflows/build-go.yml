@@ -1,0 +1,168 @@
+---
+# checkov:skip=CKV2_GHA_1:Permissions are set by the caller of this reusable workflow
+# Caller permissions:
+#   min: { contents: read, actions: read }
+#   max: { contents: read, actions: read }
+name: Build (Go)
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to checkout (empty = checkout action default)"
+        required: false
+        type: string
+      go-version-file:
+        description: "Path to the go.mod file that selects the Go toolchain"
+        required: false
+        type: string
+        default: "go.mod"
+      working-directory:
+        description: "Directory containing the Go module"
+        required: false
+        type: string
+        default: "."
+      binary-package:
+        description: "Go package to build as the distributable binary"
+        required: true
+        type: string
+      binary-name:
+        description: "Name of the distributable binary"
+        required: false
+        type: string
+        default: "app"
+      goos:
+        description: "Target operating system for the binary artifact"
+        required: false
+        type: string
+        default: "linux"
+      goarch:
+        description: "Target architecture for the binary artifact"
+        required: false
+        type: string
+        default: "amd64"
+      cgo-enabled:
+        description: "Enable cgo for the distributable binary"
+        required: false
+        type: boolean
+        default: false
+      cache:
+        description: "Cache Go modules and build outputs"
+        required: false
+        type: boolean
+        default: true
+      publish-output:
+        description: "Directory for the distributable binary (relative to workspace)"
+        required: false
+        type: string
+        default: "dist"
+      upload-artifact-name:
+        description: "Name of the uploaded build artifact"
+        required: false
+        type: string
+        default: "go-build"
+    outputs:
+      upload-artifact-name:
+        description: "Name of the uploaded build artifact"
+        value: ${{ jobs.build.outputs.upload-artifact-name }}
+
+jobs:
+  build:
+    name: Test & Build
+    runs-on: ubuntu-latest
+    outputs:
+      upload-artifact-name: ${{ inputs.upload-artifact-name }}
+      status: ${{ steps.result.outputs.status }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: ${{ inputs.go-version-file }}
+          cache: ${{ inputs.cache }}
+          cache-dependency-path: ${{ inputs.working-directory }}/go.sum
+
+      - name: Test
+        id: test
+        shell: bash
+        run: go test ./...
+        working-directory: ${{ inputs.working-directory }}
+
+      - name: Vet
+        id: vet
+        shell: bash
+        run: go vet ./...
+        working-directory: ${{ inputs.working-directory }}
+
+      - name: Build binary
+        id: binary
+        shell: bash
+        run: |
+          mkdir -p "${GITHUB_WORKSPACE}/${INPUTS_PUBLISH_OUTPUT}"
+          go build -trimpath \
+            -o "${GITHUB_WORKSPACE}/${INPUTS_PUBLISH_OUTPUT}/${INPUTS_BINARY_NAME}" \
+            "${INPUTS_BINARY_PACKAGE}"
+        working-directory: ${{ inputs.working-directory }}
+        env:
+          CGO_ENABLED: ${{ inputs.cgo-enabled && '1' || '0' }}
+          GOOS: ${{ inputs.goos }}
+          GOARCH: ${{ inputs.goarch }}
+          INPUTS_BINARY_NAME: ${{ inputs.binary-name }}
+          INPUTS_BINARY_PACKAGE: ${{ inputs.binary-package }}
+          INPUTS_PUBLISH_OUTPUT: ${{ inputs.publish-output }}
+
+      - name: Upload Artifact
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ inputs.upload-artifact-name }}
+          path: ${{ inputs.publish-output }}
+
+      - name: Set Result
+        id: result
+        if: always()
+        shell: bash
+        run: |
+          if [[ "${STEPS_TEST_OUTCOME}" == "success" \
+            && "${STEPS_VET_OUTCOME}" == "success" \
+            && "${STEPS_BINARY_OUTCOME}" == "success" \
+            && "${STEPS_ARTIFACT_OUTCOME}" == "success" ]]; then
+            echo "status=success" >> "${GITHUB_OUTPUT}"
+          else
+            echo "status=failure" >> "${GITHUB_OUTPUT}"
+          fi
+        env:
+          STEPS_TEST_OUTCOME: ${{ steps.test.outcome }}
+          STEPS_VET_OUTCOME: ${{ steps.vet.outcome }}
+          STEPS_BINARY_OUTCOME: ${{ steps.binary.outcome }}
+          STEPS_ARTIFACT_OUTCOME: ${{ steps.artifact.outcome }}
+
+      - name: Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "## Build Summary (Go)"
+            echo ""
+            echo "| Item | Value |"
+            echo "|------|-------|"
+            echo "| Go version file | \`${INPUTS_GO_VERSION_FILE}\` |"
+            echo "| Working directory | \`${INPUTS_WORKING_DIRECTORY}\` |"
+            echo "| Binary package | \`${INPUTS_BINARY_PACKAGE}\` |"
+            echo "| Target | \`${INPUTS_GOOS}/${INPUTS_GOARCH}\` |"
+            echo "| Artifact | \`${INPUTS_ARTIFACT_NAME}\` |"
+            echo "| Status | ${JOB_STATUS} |"
+          } >> "${GITHUB_STEP_SUMMARY}"
+        env:
+          INPUTS_GO_VERSION_FILE: ${{ inputs.go-version-file }}
+          INPUTS_WORKING_DIRECTORY: ${{ inputs.working-directory }}
+          INPUTS_BINARY_PACKAGE: ${{ inputs.binary-package }}
+          INPUTS_GOOS: ${{ inputs.goos }}
+          INPUTS_GOARCH: ${{ inputs.goarch }}
+          INPUTS_ARTIFACT_NAME: ${{ inputs.upload-artifact-name }}
+          JOB_STATUS: ${{ job.status }}
