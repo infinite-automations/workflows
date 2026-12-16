@@ -2,7 +2,7 @@
 # checkov:skip=CKV2_GHA_1:Permissions are set by the caller of this reusable workflow
 # Caller permissions:
 #   min: { contents: read, packages: write }
-#   max: { contents: read, packages: write }
+#   max: { contents: read, packages: write, attestations: write, id-token: write }
 name: Docker Build & Push
 
 on:
@@ -90,6 +90,22 @@ on:
         required: false
         type: boolean
         default: true
+      auto-tags:
+        description: "Add automatic SHA, branch, PR, and semantic-version tags"
+        required: false
+        type: boolean
+        default: true
+      attest:
+        description: "Attach a pinned-generator SBOM, BuildKit provenance, and GitHub build attestation"
+        required: false
+        type: boolean
+        default: false
+      sbom-generator:
+        description: "Pinned BuildKit SBOM generator image"
+        required: false
+        type: string
+        # renovate: datasource=docker depName=docker/buildkit-syft-scanner
+        default: "docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430"
     secrets:
       REGISTRY_USERNAME:
         description: "Registry username (optional, defaults to github.repository_owner)"
@@ -138,16 +154,17 @@ jobs:
         with:
           images: ${{ inputs.image }}
           tags: |
-            type=sha
-            type=ref,event=branch
-            type=ref,event=pr
-            type=semver,pattern=${{ inputs.tag-semver }}
+            ${{ inputs.auto-tags && 'type=sha' || '' }}
+            ${{ inputs.auto-tags && 'type=ref,event=branch' || '' }}
+            ${{ inputs.auto-tags && 'type=ref,event=pr' || '' }}
+            ${{ inputs.auto-tags && format('type=semver,pattern={0}', inputs.tag-semver) || '' }}
             ${{ inputs.tags }}
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Login to Registry
+        if: ${{ inputs.push }}
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ${{ inputs.registry }}
@@ -169,6 +186,16 @@ jobs:
           platforms: ${{ inputs.platforms }}
           cache-from: ${{ inputs.cache-from }}
           cache-to: ${{ inputs.cache-to }}
+          sbom: ${{ inputs.attest && format('generator={0}', inputs.sbom-generator) || 'false' }}
+          provenance: ${{ inputs.attest && 'mode=min' || 'false' }}
+
+      - name: Attest image digest
+        if: ${{ inputs.push && inputs.attest }}
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ${{ inputs.image }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true
 
       - name: Summary
         if: always()
@@ -190,9 +217,13 @@ jobs:
             else
               echo "| Pushed | :white_check_mark: Yes |"
             fi
+            echo "| Automatic tags | ${INPUTS_AUTO_TAGS} |"
+            echo "| SBOM, provenance and attestation | ${INPUTS_ATTEST} |"
           } >> "${GITHUB_STEP_SUMMARY}"
         env:
           STEPS_BUILD_OUTPUTS_DIGEST: ${{ steps.build.outputs.digest }}
           INPUTS_IMAGE: ${{ inputs.image }}
           INPUTS_PUSH: ${{ inputs.push }}
           INPUTS_CONTEXT: ${{ inputs.context }}
+          INPUTS_AUTO_TAGS: ${{ inputs.auto-tags }}
+          INPUTS_ATTEST: ${{ inputs.attest }}

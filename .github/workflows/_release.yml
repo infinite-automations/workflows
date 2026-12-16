@@ -32,8 +32,10 @@ jobs:
     uses: $/.github/workflows/_test.yml
     permissions:
       actions: read
+      attestations: write # Required by the nested ci-go publish job, even when it is skipped.
       checks: write
       contents: write
+      id-token: write
       issues: write
       packages: write
       pull-requests: write
