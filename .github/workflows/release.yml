@@ -194,17 +194,17 @@ jobs:
         env:
           DEFAULT_PLUGINS: |
             # renovate: datasource=npm depName=@semantic-release/commit-analyzer
-            @semantic-release/commit-analyzer@13.0.1
+            @semantic-release/commit-analyzer@14.0.0
             # renovate: datasource=npm depName=@semantic-release/release-notes-generator
-            @semantic-release/release-notes-generator@14.1.1
+            @semantic-release/release-notes-generator@15.0.0
             # renovate: datasource=npm depName=@semantic-release/changelog
-            @semantic-release/changelog@7.0.0
+            @semantic-release/changelog@8.0.0
             # renovate: datasource=npm depName=semantic-release-replace-plugin
             semantic-release-replace-plugin@1.2.7
             # renovate: datasource=npm depName=@semantic-release/git
-            @semantic-release/git@11.0.1
+            @semantic-release/git@12.0.0
             # renovate: datasource=npm depName=@semantic-release/github
-            @semantic-release/github@12.0.11
+            @semantic-release/github@13.0.0
             # renovate: datasource=npm depName=semantic-release-major-tag
             semantic-release-major-tag@0.3.2
             # renovate: datasource=npm depName=conventional-changelog-conventionalcommits
