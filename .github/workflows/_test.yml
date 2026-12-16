@@ -49,7 +49,7 @@ jobs:
       extra-plugins: |
         # release-plugin-comment-must-not-be-installed
         # renovate: datasource=npm depName=@semantic-release/release-notes-generator
-        @semantic-release/release-notes-generator@14.1.1
+        @semantic-release/release-notes-generator@15.0.0
 
         # renovate: datasource=npm depName=semantic-release-major-tag
         semantic-release-major-tag@0.3.2
