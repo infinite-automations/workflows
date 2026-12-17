@@ -196,7 +196,7 @@ jobs:
             # renovate: datasource=npm depName=@semantic-release/commit-analyzer
             @semantic-release/commit-analyzer@14.0.0
             # renovate: datasource=npm depName=@semantic-release/release-notes-generator
-            @semantic-release/release-notes-generator@15.0.0
+            @semantic-release/release-notes-generator@15.0.1
             # renovate: datasource=npm depName=@semantic-release/changelog
             @semantic-release/changelog@8.0.0
             # renovate: datasource=npm depName=semantic-release-replace-plugin
