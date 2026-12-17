@@ -1,0 +1,256 @@
+---
+# checkov:skip=CKV2_GHA_1:Permissions are scoped per job
+# Caller permissions:
+#   required: { actions: read, contents: write, issues: write, packages: write, pull-requests: write, statuses: write, attestations: write, id-token: write }
+name: CI (Go)
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to checkout in child workflows (empty = checkout action default)"
+        required: false
+        type: string
+      skip-lint:
+        description: "Skip the lint job (useful when lint is run separately)"
+        required: false
+        type: boolean
+        default: false
+      go-version-file:
+        description: "Path to the go.mod file that selects the Go toolchain"
+        required: false
+        type: string
+        default: "go.mod"
+      working-directory:
+        description: "Directory containing the Go module"
+        required: false
+        type: string
+        default: "."
+      binary-package:
+        description: "Go package to build as the distributable binary"
+        required: true
+        type: string
+      binary-name:
+        description: "Name of the distributable binary"
+        required: false
+        type: string
+        default: "app"
+      cache:
+        description: "Cache Go modules and build outputs"
+        required: false
+        type: boolean
+        default: true
+      publish-output:
+        description: "Directory for the distributable binary (relative to workspace)"
+        required: false
+        type: string
+        default: "dist"
+      artifact-name:
+        description: "Name shared by the Go build and Docker jobs"
+        required: false
+        type: string
+        default: "go-build"
+      skip-docker:
+        description: "Skip building the container image"
+        required: false
+        type: boolean
+        default: false
+      docker-image:
+        description: "Full Docker image name"
+        required: false
+        type: string
+        default: "ghcr.io/${{ github.repository }}"
+      docker-context:
+        description: "Docker build context path"
+        required: false
+        type: string
+        default: "."
+      docker-file:
+        description: "Path to the Dockerfile (relative to the context)"
+        required: false
+        type: string
+      attest-release:
+        description: "Attach SBOM, BuildKit provenance, and a GitHub build attestation to published images"
+        required: false
+        type: boolean
+        default: false
+      publish-release:
+        description: "Publish a semantic release; only honored on protected main via workflow_dispatch"
+        required: false
+        type: boolean
+        default: false
+      node-version:
+        description: "Node.js version used by semantic-release"
+        required: false
+        type: string
+        default: "lts/*"
+    secrets:
+      APP_ID:
+        description: "GitHub App ID for release authentication (optional)"
+        required: false
+      APP_PRIVATE_KEY:
+        description: "GitHub App private key for release authentication (optional)"
+        required: false
+    outputs:
+      build-status:
+        description: "Build and test result"
+        value: ${{ jobs.build.outputs.status }}
+      docker-digest:
+        description: "Published Docker image digest"
+        value: ${{ jobs.publish.outputs.digest }}
+      version:
+        description: "Released version, empty if no release was published"
+        value: ${{ jobs.release.outputs.version }}
+      published:
+        description: "Whether a semantic release was published"
+        value: ${{ jobs.release.outputs.published }}
+
+permissions: {}
+
+jobs:
+  lint:
+    name: Lint
+    if: ${{ !inputs.skip-lint }}
+    uses: $/.github/workflows/lint.yml
+    with:
+      ref: ${{ inputs.ref }}
+    permissions:
+      contents: read
+      packages: read
+      statuses: write
+
+  build:
+    name: Test & Build
+    needs: [lint]
+    if: ${{ !cancelled() && (inputs.skip-lint || needs.lint.result == 'success') }}
+    uses: $/.github/workflows/build-go.yml
+    with:
+      ref: ${{ inputs.ref }}
+      go-version-file: ${{ inputs.go-version-file }}
+      working-directory: ${{ inputs.working-directory }}
+      binary-package: ${{ inputs.binary-package }}
+      binary-name: ${{ inputs.binary-name }}
+      cache: ${{ inputs.cache }}
+      publish-output: ${{ inputs.publish-output }}
+      upload-artifact-name: ${{ inputs.artifact-name }}
+    permissions:
+      contents: read
+      actions: read
+
+  docker-check:
+    name: Build container (no push)
+    needs: [lint, build]
+    if: ${{ !cancelled() && !inputs.skip-docker && (inputs.skip-lint || needs.lint.result == 'success') && needs.build.result == 'success' }}
+    uses: $/.github/workflows/docker.yml
+    with:
+      ref: ${{ inputs.ref }}
+      image: ${{ inputs.docker-image }}
+      context: ${{ inputs.docker-context }}
+      file: ${{ inputs.docker-file }}
+      download-artifact-name: ${{ inputs.artifact-name }}
+      download-artifact-path: ${{ inputs.publish-output }}
+      push: false
+    permissions:
+      contents: read
+      packages: write
+
+  release:
+    name: Release
+    needs: [lint, build, docker-check, release-approval]
+    if: >-
+      ${{
+        !cancelled() &&
+        (inputs.skip-lint || needs.lint.result == 'success') &&
+        needs.build.result == 'success' &&
+        (inputs.skip-docker || needs.docker-check.result == 'success') &&
+        needs.release-approval.result == 'success' &&
+        github.event_name == 'workflow_dispatch' &&
+        inputs.publish-release &&
+        github.ref == 'refs/heads/main' &&
+        github.ref_protected
+      }}
+    uses: $/.github/workflows/release.yml
+    with:
+      ref: ${{ inputs.ref }}
+      dry-run: false
+      node-version: ${{ inputs.node-version }}
+    secrets:
+      APP_ID: ${{ secrets.APP_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+
+  release-approval:
+    name: Approve release
+    needs: [lint, build, docker-check]
+    if: >-
+      ${{
+        !cancelled() &&
+        (inputs.skip-lint || needs.lint.result == 'success') &&
+        needs.build.result == 'success' &&
+        (inputs.skip-docker || needs.docker-check.result == 'success') &&
+        github.event_name == 'workflow_dispatch' &&
+        inputs.publish-release &&
+        github.ref == 'refs/heads/main' &&
+        github.ref_protected
+      }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions: {}
+    steps:
+      - run: echo "Release environment approval granted."
+
+  release-dry-run:
+    name: Release (dry-run)
+    needs: [lint, build, docker-check]
+    if: >-
+      ${{
+        !cancelled() &&
+        (inputs.skip-lint || needs.lint.result == 'success') &&
+        needs.build.result == 'success' &&
+        (inputs.skip-docker || needs.docker-check.result == 'success') &&
+        !(
+          github.event_name == 'workflow_dispatch' &&
+          inputs.publish-release &&
+          github.ref == 'refs/heads/main' &&
+          github.ref_protected
+        )
+      }}
+    uses: $/.github/workflows/release.yml
+    with:
+      ref: ${{ inputs.ref }}
+      dry-run: true
+      node-version: ${{ inputs.node-version }}
+    secrets:
+      APP_ID: ${{ secrets.APP_ID }}
+      APP_PRIVATE_KEY: ${{ secrets.APP_PRIVATE_KEY }}
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+
+  publish:
+    name: Publish container
+    needs: [build, release]
+    if: ${{ !cancelled() && needs.release.outputs.published == 'true' }}
+    uses: $/.github/workflows/docker.yml
+    with:
+      ref: ${{ needs.release.outputs.git-tag }}
+      image: ${{ inputs.docker-image }}
+      context: ${{ inputs.docker-context }}
+      file: ${{ inputs.docker-file }}
+      tags: |
+        type=raw,value=${{ needs.release.outputs.git-tag }}
+        type=sha,format=long
+      download-artifact-name: ${{ inputs.artifact-name }}
+      download-artifact-path: ${{ inputs.publish-output }}
+      auto-tags: false
+      attest: ${{ inputs.attest-release }}
+      push: true
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
